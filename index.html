@@ -340,10 +340,19 @@ function renderEx(){
  $('hist').innerHTML=S.ent.slice(0,6).map(e=>`<div class="li"><div>${e.nombre||e.tipo}<br><em>${e.fecha}${e.distancia_km?' · '+e.distancia_km+' km':''}${e.duracion_min?' · '+e.duracion_min+' min':''}</em></div><span class="up">✓</span></div>`).join('')||'<p class="note" style="margin:0">Aún no hay entrenamientos guardados.</p>'}
 function chk(i,j){const x=exState()[i].s[j];x.ok=!x.ok;if(x.ok)rest(90);renderEx()}
 function addSet(i){const a=exState()[i].s,l=a[a.length-1]||{kg:0,rp:10};a.push({kg:l.kg,rp:l.rp,ok:0});renderEx()}
-function askName(t){return prompt(t+'\n\nSugeridos: '+Object.keys(LIB).join(' · ')+'\n\nO escribe uno propio:')}
+function pickEx(title){return new Promise(res=>{
+ $('sheet').innerHTML=`<div class="sw"><h3>${title}</h3><button class="ib" id="pkX">✕</button></div><input id="pkQ" placeholder="Buscar: sentadilla, curl, squat…" style="margin:10px 0" autocomplete="off"><div id="pkR"></div><p class="note" id="pkN"></p>`;
+ $('modal').classList.add('on');const done=v=>{closeM();res(v)};$('pkX').onclick=()=>done(null);
+ const upd=()=>{const raw=$('pkQ').value.trim(),q=norm(raw);let rows=Object.keys(LIB).filter(k=>!q||norm(k).includes(q)).slice(0,8).map(k=>[k,'mi catálogo']);
+  if(DBX&&q.length>1)rows=rows.concat(DBX.filter(e=>norm(e.name).includes(q)).slice(0,10).map(e=>[e.name,'base global']));
+  if(raw)rows.push([raw,'➕ usar tal cual']);
+  $('pkR').innerHTML=rows.map(r=>`<div class="li pk" data-n="${encodeURIComponent(r[0])}" style="cursor:pointer"><span>${r[0].replace(/</g,'&lt;')}</span><em>${r[1]}</em></div>`).join('');
+  document.querySelectorAll('.pk').forEach(el=>el.onclick=()=>done(decodeURIComponent(el.dataset.n)))};
+ $('pkQ').oninput=upd;upd();$('pkQ').focus();
+ loadDB().then(()=>{upd();$('pkN').textContent='La base global tiene 800+ ejercicios (nombres en inglés) con fotos.'}).catch(()=>{$('pkN').textContent='Sin conexión a la base global; puedes escribir el nombre.'})})}
+async function addEx(){const n=await pickEx('Agregar ejercicio');if(n&&n.trim()){sess().ejercicios.push(n.trim());renderEx();renderHome();await savePl()}}
+async function swap(i){const n=await pickEx('Cambiar “'+sess().ejercicios[i]+'”');if(n&&n.trim()){sess().ejercicios[i]=n.trim();renderEx();renderHome();await savePl()}}
 async function savePl(){const s=sess();const {error}=await sb.from('plantillas').update({ejercicios:s.ejercicios}).eq('id',s.id);if(error)err(error)}
-async function addEx(){const n=askName('Agregar ejercicio');if(n&&n.trim()){sess().ejercicios.push(n.trim());renderEx();renderHome();await savePl()}}
-async function swap(i){const n=askName('Cambiar “'+sess().ejercicios[i]+'” por');if(n&&n.trim()){sess().ejercicios[i]=n.trim();renderEx();renderHome();await savePl()}}
 async function delEx(i){if(confirm('¿Quitar “'+sess().ejercicios[i]+'” de esta rutina?')){sess().ejercicios.splice(i,1);renderEx();renderHome();await savePl()}}
 async function finish(){const ex=exState().filter(e=>e.s.some(x=>x.ok));if(!ex.length){toast('Marca al menos una serie ✓');return}
  $('finBtn').disabled=true;
@@ -359,13 +368,25 @@ async function saveAct(){const n=id=>+$(id).value||null;if(!n('aMin')&&!n('aKm')
  if(error)return err(error);S.ent.unshift(data);['aKm','aMin','aDes','aEsf','aNot'].forEach(i=>$(i).value='');toast('Actividad guardada');renderEx();renderHome()}
 let tmr,tl=0;function rest(s){clearInterval(tmr);tl=s;tick();tmr=setInterval(()=>{tl--;tick();if(tl<=0){clearInterval(tmr);navigator.vibrate&&navigator.vibrate(300)}},1000)}
 function tick(){$('tm').textContent=pad(Math.floor(Math.max(tl,0)/60))+':'+pad(Math.max(tl,0)%60)}
-let figT;
-function info(i){const n=exState()[i].n,l=LIB[n];let h=`<div class="sw"><h3>${n}</h3><button class="ib" onclick="closeM()">✕</button></div>`;
- if(l&&l[2])h+=`<div class="fig"><svg id="fig" viewBox="0 0 200 140"></svg><div class="cap" id="figc"></div></div>`;
- else h+=`<div class="fig" style="padding:30px 10px;text-align:center;color:var(--mut);font-size:13px">Ilustración de este ejercicio próximamente</div>`;
- h+=l?'<ul class="tips">'+l[1].split('|').map(t=>t[0]=='!'?`<li class="bad">${t.slice(1)}</li>`:`<li>${t}</li>`).join('')+'</ul>':'<p class="note">Ejercicio personalizado.</p>';
- h+=`<button class="btn" onclick="closeM()">Entendido</button>`;$('sheet').innerHTML=h;$('modal').classList.add('on');
- if(l&&l[2]){const p=POSES[l[2]];let k=0;const draw=()=>{const f=p.f[k%2];$('fig').innerHTML=f.s.map(s=>`<line x1="${s[0]}" y1="${s[1]}" x2="${s[2]}" y2="${s[3]}" stroke="#c6f432" stroke-width="5" stroke-linecap="round"/>`).join('')+`<circle cx="${f.h[0]}" cy="${f.h[1]}" r="11" fill="#c6f432"/>`;$('figc').textContent=p.l[k%2];k++};draw();figT=setInterval(draw,1200)}}
+let figT,DBX=null;
+const CDN='https://cdn.jsdelivr.net/gh/yuhonas/free-exercise-db@main/';
+const DBID={'Press banca con barra':'Barbell_Bench_Press_-_Medium_Grip','Press inclinado mancuernas':'Incline_Dumbbell_Press','Fondos asistidos':'Dips_-_Triceps_Version','Extensión de tríceps polea':'Triceps_Pushdown','Jalón al pecho':'Wide-Grip_Lat_Pulldown','Remo con barra':'Bent_Over_Barbell_Row','Curl de bíceps':'Barbell_Curl','Face pull':'Face_Pull','Sentadilla':'Barbell_Full_Squat','Prensa de pierna':'Leg_Press','Peso muerto rumano':'Romanian_Deadlift','Elevación de talones':'Standing_Calf_Raises','Press militar':'Standing_Military_Press','Elevaciones laterales':'Side_Lateral_Raise','Plancha':'Plank','Crunch en polea':'Cable_Crunch','Sentadilla a silla':'Bodyweight_Squat','Remo con banda':'Seated_Cable_Rows','Press de hombro con mancuernas':'Dumbbell_Shoulder_Press','Puente de glúteo':'Butt_Lift_Bridge'};
+const norm=s=>(s||'').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+function loadDB(){return DBX?Promise.resolve(DBX):fetch(CDN+'dist/exercises.json').then(r=>r.json()).then(d=>DBX=d)}
+function dbEntry(n){if(DBID[n])return Promise.resolve({id:DBID[n]});return loadDB().then(db=>db.find(e=>e.name.toLowerCase()==n.toLowerCase())||null).catch(()=>null)}
+function svgFig(l){const p=POSES[l[2]];let k=0;const draw=()=>{const f=p.f[k%2];$('figBox').innerHTML=`<svg viewBox="0 0 200 140" style="width:100%;height:170px;display:block">`+f.s.map(s=>`<line x1="${s[0]}" y1="${s[1]}" x2="${s[2]}" y2="${s[3]}" stroke="#c6f432" stroke-width="5" stroke-linecap="round"/>`).join('')+`<circle cx="${f.h[0]}" cy="${f.h[1]}" r="11" fill="#c6f432"/></svg><div class="cap">${p.l[k%2]}</div>`;k++};draw();clearInterval(figT);figT=setInterval(draw,1200)}
+function info(i){const n=exState()[i].n,l=LIB[n];
+ let h=`<div class="sw"><h3>${n}</h3><button class="ib" onclick="closeM()">✕</button></div><div class="fig" id="figBox" style="min-height:120px;display:flex;align-items:center;justify-content:center;color:var(--mut);font-size:13px">Cargando ilustración…</div><div id="exSteps"></div>`;
+ if(l)h+='<ul class="tips">'+l[1].split('|').map(t=>t[0]=='!'?`<li class="bad">${t.slice(1)}</li>`:`<li>${t}</li>`).join('')+'</ul>';
+ h+=`<a class="btn sec" style="margin-bottom:8px" target="_blank" rel="noopener" href="https://www.youtube.com/results?search_query=${encodeURIComponent('cómo hacer '+n+' técnica correcta')}">▶ Ver video en YouTube</a><button class="btn" onclick="closeM()">Entendido</button>`;
+ $('sheet').innerHTML=h;$('modal').classList.add('on');clearInterval(figT);
+ const fallback=()=>{if(l&&l[2])svgFig(l);else $('figBox').textContent='Sin ilustración disponible para este ejercicio'};
+ dbEntry(n).then(e=>{if(!e){fallback();return}
+  const u=k=>CDN+'exercises/'+e.id+'/'+k+'.jpg';let k=0;
+  $('figBox').innerHTML=`<div style="width:100%"><img id="exImg" alt="${n}" style="width:100%;border-radius:12px;display:block;background:#fff"><div class="cap" id="figc" style="padding-top:6px"></div></div><img src="${u(1)}" style="display:none">`;
+  const im=$('exImg');im.onerror=()=>{clearInterval(figT);fallback()};
+  const show=()=>{im.src=u(k%2);$('figc').textContent=k%2?'Final':'Inicio';k++};show();figT=setInterval(show,1300);
+  if(e.instructions&&!l)$('exSteps').innerHTML='<ul class="tips">'+e.instructions.slice(0,6).map(t=>`<li>${t}</li>`).join('')+'</ul><p class="note">Pasos en inglés (base global de ejercicios).</p>'})}
 function closeM(){clearInterval(figT);$('modal').classList.remove('on')}
 // ---------- Nutrición ----------
 function renderNutri(){const P=S.p,t=k=>S.comidas.reduce((a,m)=>a+ +m[k],0);const kc=Math.round(t('kcal'));
